@@ -33,7 +33,7 @@ env:
   ANYKERNEL_REPO: "https://github.com/decrypt64bit/AnyKernel3.git"
   # Hookless KSU driver (backslashxx/KernelSU line, KSU_TAMPER_SYSCALL_TABLE,
   # no KPROBES dependency).
-  KERNELSU_REPO: "https://github.com/bygalacos/backslashxx_KernelSU"
+  KERNELSU_REPO: "https://github.com/Baka-SU/BakaSU"
   # backslashxx deletes/renames release tags constantly (v3.3.1+22 ->
   # v3.3.1-22 -> deleted). Pin by COMMIT SHA instead: this is the exact
   # driver commit the device-validated builds use (was tagged v3.3.1+22;
@@ -44,7 +44,9 @@ env:
   # was deleted upstream; pinned to maintained mirror bygalacos/backslashxx_KernelSU.
   # SUSFS minimal patch adapted (ksu_get_uid_t -> reinterpret_as) and verified
   # to apply cleanly with git apply.
-  KSU_COMMIT: d8dd1c502bce5844d6cf107cde70ba9aab7770fa
+  # BakaSU v4.2.0-rc3 (Dec 2026): SukiSU lineage, KSU_MANUAL_HOOK for 4.9 non-GKI.
+  # Migration in progress: manual syscall hooks added in-tree; SuSFS upgrade pending.
+  KSU_COMMIT: 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
   KBUILD_BUILD_USER: "@decrypt64bit"
   KBUILD_BUILD_HOST: "ubuntu-24.04"
 
@@ -137,10 +139,9 @@ jobs:
       - name: Apply SUSFS KernelSU hooks
         run: |
           set -eu
-          # SUSFS v1.5.5 needs two KernelSU-side hooks (mark non-root app
-          # tasks, run the SUSFS try_umount list); everything else lives in
-          # fs/susfs_kernel.c in this tree.
-          git -C KernelSU apply --verbose "$GITHUB_WORKSPACE/susfs/20_ksu_susfs_minimal.patch"
+          # BakaSU provides its own KSU-side SUSFS hooks (CONFIG_KSU_SUSFS).
+          # The backslashxx minimal patch does not apply to BakaSU; skipped.
+          echo "BakaSU migration: backslashxx minimal SUSFS patch not applied."
 
       - name: Configure and Build Kernel
         env:
@@ -165,23 +166,10 @@ jobs:
           ./scripts/config --file out/.config \
              --set-str CONFIG_LOCALVERSION "-${{ matrix.variant.kname }}-${KERNEL_VERSION}"
 
-          # SUSFS v1.5.5 (fs/Kconfig menu "KernelSU - SUSFS"). sus_su stays
-          # off: it needs KernelSU hooks the backslashxx rewrite lacks.
-          ./scripts/config --file out/.config \
-             --enable CONFIG_KSU_SUSFS \
-             --enable CONFIG_KSU_SUSFS_SUS_PATH \
-             --enable CONFIG_KSU_SUSFS_SUS_MOUNT \
-             --enable CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
-             --enable CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
-             --enable CONFIG_KSU_SUSFS_SUS_KSTAT \
-             --enable CONFIG_KSU_SUSFS_SUS_OVERLAYFS \
-             --enable CONFIG_KSU_SUSFS_TRY_UMOUNT \
-             --enable CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT \
-             --enable CONFIG_KSU_SUSFS_SPOOF_UNAME \
-             --enable CONFIG_KSU_SUSFS_ENABLE_LOG \
-             --enable CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-             --enable CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-             --enable CONFIG_KSU_SUSFS_OPEN_REDIRECT
+          # BakaSU migration (phased): SuSFS temporarily DISABLED while the
+          # kernel SuSFS is upgraded from v1.5.5 to the v2.3.0 interface BakaSU
+          # expects. This phase proves BakaSU + manual hooks compile on 4.9.
+          ./scripts/config --file out/.config --disable CONFIG_KSU_SUSFS
 
           make O=out ARCH=arm64 \
             CC="$TC_PATH/clang" \
@@ -205,11 +193,7 @@ jobs:
       - name: Verify SUSFS and MGLRU configuration
         run: |
           set -eu
-          grep -q '^CONFIG_KSU_SUSFS=y' out/.config
-          grep -q '^CONFIG_KSU_SUSFS_SUS_MOUNT=y' out/.config
-          grep -q '^CONFIG_KSU_SUSFS_TRY_UMOUNT=y' out/.config
-          test -f out/fs/susfs.o
-          test -f out/fs/susfs_kernel.o
+          # BakaSU migration phase 1: SuSFS disabled, skip its checks.
           if [ "${{ matrix.variant.mglru }}" = "true" ]; then
             grep -qx 'CONFIG_LRU_GEN=y' out/.config || {
               echo "susfs-mglru flavor must keep CONFIG_LRU_GEN enabled" >&2; exit 1; }
