@@ -4942,7 +4942,7 @@ static void increment_aicl_count(struct smbchg_chip *chip)
 	else
 		chip->aicl_complete = false;
 
-	if (chip->aicl_deglitch_short || chip->force_aicl_rerun) {
+	{ /* AICL runaway guard always on: a weak source floods aicl-done regardless of deglitch/rerun config; aicl-done is a threaded IRQ so RTC reads/votes here are safe */
 		if (!chip->aicl_irq_count)
 			get_current_time(&chip->first_aicl_seconds);
 		get_current_time(&now_seconds);
@@ -4987,12 +4987,12 @@ static void increment_aicl_count(struct smbchg_chip *chip)
 				return;
 			}
 
-			/* Vote 100mA current limit */
+			/* Vote 500mA floor: stop the AICL storm but keep usable weak-source charging (was 100mA) */
 			rc = vote(chip->usb_icl_votable, WEAK_CHARGER_ICL_VOTER,
-					true, CURRENT_100_MA);
+					true, CURRENT_500_MA);
 			if (rc < 0) {
 				pr_err("Can't vote %d current limit rc=%d\n",
-					CURRENT_100_MA, rc);
+					CURRENT_500_MA, rc);
 			}
 
 			chip->aicl_irq_count = 0;
