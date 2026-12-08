@@ -166,10 +166,20 @@ jobs:
           ./scripts/config --file out/.config \
              --set-str CONFIG_LOCALVERSION "-${{ matrix.variant.kname }}-${KERNEL_VERSION}"
 
-          # BakaSU migration (phased): SuSFS temporarily DISABLED while the
-          # kernel SuSFS is upgraded from v1.5.5 to the v2.3.0 interface BakaSU
-          # expects. This phase proves BakaSU + manual hooks compile on 4.9.
-          ./scripts/config --file out/.config --disable CONFIG_KSU_SUSFS
+          # SuSFS v2.4.0 (official gitlab simonpunk/susfs4ksu kernel code,
+          # BakaSU supercall interface). Symbols are defined by BakaSU's
+          # Kconfig; enabling here mirrors the defconfig.
+          ./scripts/config --file out/.config \
+             --enable CONFIG_KSU_SUSFS \
+             --enable CONFIG_KSU_SUSFS_SUS_PATH \
+             --enable CONFIG_KSU_SUSFS_SUS_MOUNT \
+             --enable CONFIG_KSU_SUSFS_SUS_KSTAT \
+             --enable CONFIG_KSU_SUSFS_SPOOF_UNAME \
+             --enable CONFIG_KSU_SUSFS_ENABLE_LOG \
+             --enable CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+             --enable CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+             --enable CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+             --enable CONFIG_KSU_SUSFS_SUS_MAP
 
           make O=out ARCH=arm64 \
             CC="$TC_PATH/clang" \
@@ -193,7 +203,11 @@ jobs:
       - name: Verify SUSFS and MGLRU configuration
         run: |
           set -eu
-          # BakaSU migration phase 1: SuSFS disabled, skip its checks.
+          grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+          grep -q '^CONFIG_KSU_SUSFS_SUS_MOUNT=y' out/.config
+          grep -q '^CONFIG_KSU_SUSFS_SUS_PATH=y' out/.config
+          test -f out/fs/susfs.o
+          echo "SUSFS v2.4 objects present, config verified"
           if [ "${{ matrix.variant.mglru }}" = "true" ]; then
             grep -qx 'CONFIG_LRU_GEN=y' out/.config || {
               echo "susfs-mglru flavor must keep CONFIG_LRU_GEN enabled" >&2; exit 1; }
