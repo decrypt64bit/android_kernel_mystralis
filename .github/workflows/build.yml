@@ -46,7 +46,9 @@ env:
   # to apply cleanly with git apply.
   # BakaSU v4.2.0-rc3 (Dec 2026): SukiSU lineage, KSU_MANUAL_HOOK for 4.9 non-GKI.
   # Migration in progress: manual syscall hooks added in-tree; SuSFS upgrade pending.
-  KSU_COMMIT: 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
+  # BakaSU main (Dec 2026): nightly manager (35306+) requires a main-line
+  # kernel; rc3-pinned kernels were rejected with "kernel update required".
+  KSU_COMMIT: ed3c98302882e9e47b03e71586962d9dd4d151ec
   KBUILD_BUILD_USER: "@decrypt64bit"
   KBUILD_BUILD_HOST: "ubuntu-24.04"
 
