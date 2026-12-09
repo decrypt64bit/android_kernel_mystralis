@@ -4754,7 +4754,11 @@ static void handle_usb_removal(struct smbchg_chip *chip)
 	if (rc < 0)
 		pr_err("Couldn't set override rc = %d\n", rc);
 
-	vote(chip->usb_icl_votable, WEAK_CHARGER_ICL_VOTER, false, 0);
+	/* Keep the weak-charger clamp while the runaway latch is fresh:
+	 * a storm-driven collapse lands here on every cycle.
+	 */
+	if (!chip->very_weak_charger)
+		vote(chip->usb_icl_votable, WEAK_CHARGER_ICL_VOTER, false, 0);
 	chip->usb_icl_delta = 0;
 	vote(chip->usb_icl_votable, SW_AICL_ICL_VOTER, false, 0);
 	vote(chip->aicl_deglitch_short_votable,
@@ -4995,6 +4999,19 @@ static void increment_aicl_count(struct smbchg_chip *chip)
 			if (rc < 0) {
 				pr_err("Can't vote %d current limit rc=%d\n",
 					CURRENT_500_MA, rc);
+			}
+
+			/*
+			 * Suspend input entirely. The clamp/rerun votes alone are
+			 * undone within milliseconds by the removal/src-detect
+			 * paths on every storm-driven VBUS collapse, so keep the
+			 * energy source cut while the weak latch is fresh.
+			 */
+			rc = vote(chip->usb_suspend_votable,
+					WEAK_CHARGER_EN_VOTER, true, 0);
+			if (rc < 0) {
+				pr_err("Couldn't suspend weak charger input rc=%d\n",
+					rc);
 			}
 
 			chip->aicl_irq_count = 0;
@@ -6690,7 +6707,7 @@ static irqreturn_t src_detect_handler(int irq, void *_chip)
 		unsigned long now_seconds = 0;
 
 		get_current_time(&now_seconds);
-		if ((long)(now_seconds - chip->aicl_weak_since) >= 5)
+		if ((long)(now_seconds - chip->aicl_weak_since) >= 60)
 			chip->very_weak_charger = false;
 	}
 	if (!chip->very_weak_charger) {
@@ -6698,11 +6715,11 @@ static irqreturn_t src_detect_handler(int irq, void *_chip)
 			WEAK_CHARGER_HW_AICL_VOTER, false, 0);
 		if (rc < 0)
 			pr_err("Couldn't enable hw aicl rerun rc=%d\n", rc);
-	}
 
-	rc = vote(chip->usb_suspend_votable, WEAK_CHARGER_EN_VOTER, false, 0);
-	if (rc < 0)
-		pr_err("could not enable charger: %d\n", rc);
+		rc = vote(chip->usb_suspend_votable, WEAK_CHARGER_EN_VOTER, false, 0);
+		if (rc < 0)
+			pr_err("could not enable charger: %d\n", rc);
+	}
 
 	if (src_detect) {
 		update_usb_status(chip, usb_present, 0);
