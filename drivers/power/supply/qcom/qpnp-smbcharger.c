@@ -266,6 +266,7 @@ struct smbchg_chip {
 	/* aicl deglitch workaround */
 	unsigned long			first_aicl_seconds;
 	int				aicl_irq_count;
+	unsigned long			aicl_weak_since;
 	struct mutex			usb_status_lock;
 	bool				hvdcp_3_det_ignore_uv;
 	struct completion		src_det_lowered;
@@ -4972,6 +4973,7 @@ static void increment_aicl_count(struct smbchg_chip *chip)
 				now_seconds, chip->aicl_irq_count);
 			pr_smb(PR_INTERRUPT, "Disable AICL rerun\n");
 			chip->very_weak_charger = true;
+			chip->aicl_weak_since = now_seconds;
 			bad_charger = true;
 
 			/*
@@ -6675,15 +6677,28 @@ static irqreturn_t src_detect_handler(int irq, void *_chip)
 	 * instead of the USBIN_UV handler since the latter is untrustworthy
 	 * when the battery voltage is high.
 	 */
-	chip->very_weak_charger = false;
 	/*
-	 * a src detect marks a new insertion or a real removal,
-	 * vote for enable aicl hw reruns
+	 * A src detect marks a new insertion or a real removal, so normally
+	 * vote to enable HW AICL reruns again. But an AICL storm itself
+	 * collapses VBUS repeatedly, and each collapse looks like a
+	 * detach/reattach here: re-enabling on every edge ping-pongs the
+	 * rerun disable at kHz (USB replug ripple). If the runaway guard
+	 * tripped recently, keep reruns disabled and keep the latch; a
+	 * genuine replug after a quiet period clears it.
 	 */
-	rc = vote(chip->hw_aicl_rerun_disable_votable,
-		WEAK_CHARGER_HW_AICL_VOTER, false, 0);
-	if (rc < 0)
-		pr_err("Couldn't enable hw aicl rerun rc=%d\n", rc);
+	if (chip->very_weak_charger) {
+		unsigned long now_seconds = 0;
+
+		get_current_time(&now_seconds);
+		if ((long)(now_seconds - chip->aicl_weak_since) >= 5)
+			chip->very_weak_charger = false;
+	}
+	if (!chip->very_weak_charger) {
+		rc = vote(chip->hw_aicl_rerun_disable_votable,
+			WEAK_CHARGER_HW_AICL_VOTER, false, 0);
+		if (rc < 0)
+			pr_err("Couldn't enable hw aicl rerun rc=%d\n", rc);
+	}
 
 	rc = vote(chip->usb_suspend_votable, WEAK_CHARGER_EN_VOTER, false, 0);
 	if (rc < 0)
