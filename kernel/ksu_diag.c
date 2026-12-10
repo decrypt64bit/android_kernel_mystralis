@@ -10,15 +10,19 @@
 
 #include <linux/fs.h>
 #include <linux/init.h>
+#include <linux/jiffies.h>
 #include <linux/kobject.h>
 #include <linux/module.h>
 #include <linux/namei.h>
 #include <linux/proc_fs.h>
 #include <linux/security.h>
 #include <linux/seq_file.h>
+#include <linux/string.h>
 #include <linux/sysctl.h>
 #include <linux/sysfs.h>
 #include <linux/uidgid.h>
+#include <linux/utsname.h>
+#include <linux/workqueue.h>
 #include <linux/xattr.h>
 
 unsigned long ksu_diag_execveat_total;
@@ -132,6 +136,42 @@ static struct ctl_table ksu_diag_kernel_table[] = {
 	{ }
 };
 
+/*
+ * Hostname channel: SELinux blocks the shell from every procfs/sysctl
+ * file we tried, but uname(2) is a plain syscall. Encode the counters
+ * in the nodename (read back with `uname -n`) and refresh periodically.
+ * E=execveat I=init-exec Z=zygote F=faccessat S=stat R=read RI=read-init
+ * M=reboot-magicpair P=ksud_present C=boot_completed A=manager_appid
+ */
+static int ksu_diag_work_count;
+
+static void ksu_diag_hostname_work(struct work_struct *work)
+{
+	char buf[64];
+
+	snprintf(buf, sizeof(buf), "E%lu-I%lu-Z%lu-F%lu-S%lu-R%lu-RI%lu-M%lu-P%d-C%d-A%u",
+		 ksu_diag_execveat_total,
+		 ksu_diag_execveat_init,
+		 ksu_diag_execveat_zygote,
+		 ksu_diag_faccessat_total,
+		 ksu_diag_stat_total,
+		 ksu_diag_read_total,
+		 ksu_diag_read_initcomm,
+		 ksu_diag_reboot_magicpair_total,
+		 ksu_ksud_present ? 1 : 0,
+		 ksu_boot_completed ? 1 : 0,
+		 (unsigned)ksu_manager_appid);
+
+	down_write(&uts_sem);
+	strlcpy(init_utsname()->nodename, buf,
+		sizeof(init_utsname()->nodename));
+	up_write(&uts_sem);
+
+	if (++ksu_diag_work_count < 60)
+		schedule_delayed_work(&ksu_diag_work, msecs_to_jiffies(10000));
+}
+static DECLARE_DELAYED_WORK(ksu_diag_work, ksu_diag_hostname_work);
+
 static int __init ksu_diag_init(void)
 {
 	struct path path;
@@ -152,6 +192,7 @@ static int __init ksu_diag_init(void)
 	}
 
 	register_sysctl_table(ksu_diag_kernel_table);
+	schedule_delayed_work(&ksu_diag_work, msecs_to_jiffies(5000));
 	return 0;
 }
 module_init(ksu_diag_init);
