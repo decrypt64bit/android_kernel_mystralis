@@ -35,21 +35,17 @@ env:
   KERNEL_VARIANT: "rebel-xt-mglru"
   PROTON_CLANG_REPO: "https://github.com/kdrag0n/proton-clang.git"
   ANYKERNEL_REPO: "https://github.com/dain09/AnyKernel3.git"
-  # KernelSU-Next.
+  # KernelSU-Next, legacy branch (pre-GKI kernels), manual-hook mode.
   #
-  # Pinned to the v3.4.0-legacy TAG, NOT the legacy branch. The
-  # branch tip moved past v3.4.0 and now pulls in <linux/
-  # compiler_types.h> (a 5.9 header) in kernel/runtime/ksud.h, and
-  # kernel/include/ksu.h inverts startswith()/endswith() semantics.
-  # The tag is also the exact release the
-  # KernelSU_Next_v3.4.0_33294 manager was built from, so the driver
-  # version matches the installed manager instead of drifting.
+  # Pinned by commit SHA (upstream tag churn). The integrate step does
+  # a full clone: the driver version derives from the commit count,
+  # so a shallow clone would collapse it and the manager (v3.4.2)
+  # would reject the kernel as too old.
   #
-  # setup.sh does a full clone, so KSU_VERSION is derived correctly.
-  # KSU_MANUAL_HOOK is set in the defconfig; the kprobes and
+  # KSU_MANUAL_HOOK is set in the defconfig; the kprobe and
   # syscall-table hooks are both incompatible with 4.9.
-  KERNELSU_SETUP: "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh"
-  KERNELSU_SETUP_BRANCH: v3.4.0-legacy
+  KERNELSU_REPO: "https://github.com/KernelSU-Next/KernelSU-Next"
+  KSU_COMMIT: e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
   KBUILD_BUILD_USER: "@decrypt64bit"
   KBUILD_BUILD_HOST: "ubuntu-24.04"
 
@@ -110,14 +106,21 @@ jobs:
 
       - name: Integrate KernelSU-Next (legacy)
         run: |
-          curl -LSs "$KERNELSU_SETUP" | bash -s $KERNELSU_SETUP_BRANCH
-          # setup.sh silently falls back to the default branch when its
-          # checkout fails ("Checkout default branch"), so enforce the pin
-          # explicitly. The step fails loudly if this doesn't work.
+          set -eu
+          # Full clone (not shallow): the driver version derives from the
+          # commit count. Inline equivalent of kernel/setup.sh at the
+          # pinned commit: symlink + Makefile/Kconfig entries.
+          git clone "$KERNELSU_REPO" KernelSU-Next
+          git -C KernelSU-Next checkout --detach "$KSU_COMMIT"
+          git -C KernelSU-Next rev-parse HEAD
+          DRIVER_DIR=drivers
+          test -d "$DRIVER_DIR" || { echo "no $DRIVER_DIR"; exit 1; }
+          ln -sf "$(realpath --relative-to="$DRIVER_DIR" "$GITHUB_WORKSPACE/KernelSU-Next/kernel")" "$DRIVER_DIR/kernelsu"
+          grep -q "kernelsu" "$DRIVER_DIR/Makefile" || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> "$DRIVER_DIR/Makefile"
+          grep -q 'source "drivers/kernelsu/Kconfig"' "$DRIVER_DIR/Kconfig" || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' "$DRIVER_DIR/Kconfig"
+          echo "--- Makefile tail ---"; tail -3 "$DRIVER_DIR/Makefile"
+          echo "--- Kconfig around endmenu ---"; grep -n -B1 -A1 'kernelsu' "$DRIVER_DIR/Kconfig"
           cd KernelSU-Next
-          git fetch origin "$KERNELSU_SETUP_BRANCH" || git fetch origin
-          git checkout "$KERNELSU_SETUP_BRANCH"
-          git rev-parse HEAD
 
           # Backport headers for 4.9.
           #
