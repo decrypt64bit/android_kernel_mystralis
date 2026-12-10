@@ -53,14 +53,14 @@ env:
   # Manager APK compatibility: a manager built against uapi v5 will not talk
   # to this driver. Flash a manager built against uapi v6 alongside this
   # kernel or root will not work.
-  KERNELSU_REPO: "https://github.com/backslashxx/KernelSU"
+  KERNELSU_REPO: "https://github.com/Baka-SU/BakaSU"
   # backslashxx deletes/renames release tags constantly (v3.3.1+22 ->
   # v3.3.1-22 -> deleted). Pin by COMMIT SHA instead: this is the exact
   # driver commit the device-validated builds use (was tagged v3.3.1+22;
   # KSU_VERSION 32700, uapi v6). Immune to upstream tag churn.
   # v3.3.1-47 (Nov 2026): KSU_VERSION 32725, uapi v6 (manager-compatible),
   # SUSFS minimal patch verified to apply cleanly.
-  KSU_COMMIT: aeb3463a64c003c202623f6800c0f3585ac2f1d4
+  KSU_COMMIT: ed3c98302882e9e47b03e71586962d9dd4d151ec
   KBUILD_BUILD_USER: "@decrypt64bit"
   KBUILD_BUILD_HOST: "ubuntu-24.04"
 
