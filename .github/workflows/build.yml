@@ -113,6 +113,12 @@ jobs:
           git clone "$KERNELSU_REPO" KernelSU-Next
           git -C KernelSU-Next checkout --detach "$KSU_COMMIT"
           git -C KernelSU-Next rev-parse HEAD
+          # SUSFS glue (adapted susfs/20_ksu_susfs_minimal.patch): mark
+          # non-root app tasks and run the SUSFS try-umount list first.
+          # Kernel-side SuSFS v1.5.5 is committed in this tree; this patch
+          # only touches the driver, against the pristine pinned tree.
+          git -C KernelSU-Next apply "$GITHUB_WORKSPACE/susfs/20_ksu_susfs_minimal.patch"
+          git -C KernelSU-Next diff --stat
           DRIVER_DIR=drivers
           test -d "$DRIVER_DIR" || { echo "no $DRIVER_DIR"; exit 1; }
           ln -sf "$(realpath --relative-to="$DRIVER_DIR" "$GITHUB_WORKSPACE/KernelSU-Next/kernel")" "$DRIVER_DIR/kernelsu"
