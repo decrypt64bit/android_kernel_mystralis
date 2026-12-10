@@ -820,21 +820,11 @@ CONFIG_DECOMPRESS_LZ4=y
 #Fast Charge
 CONFIG_FORCE_FAST_CHARGE=y
 
-# KernelSU-Next Configuration (v3.4.0-legacy)
-# 4.9 is below the 4.17 floor for KSUN's syscall-table hook, so the
-# tracepoint+kretprobe hook is used instead. arm64 already selects
-# HAVE_SYSCALL_TRACEPOINTS and KPROBES pulls in KRETPROBES, so this is
-# satisfiable without any extra source patches.
-# KernelSU hookless configuration (backslashxx v3.3.0-52)
-# KSUN's legacy line is built for 5.9+ (linux/compiler_types.h,
-# linux/sched/signal.h) and cannot compile on 4.9. This driver is
-# verified for 3.0-4.14 and needs no kprobes.
+# BakaSU (SukiSU lineage) manual-hook configuration for 4.9 non-GKI.
+# Verified for 3.0-4.14 and needs no kprobes.
 CONFIG_KSU=y
-# CONFIG_KPROBES is not set
-# CONFIG_KSU_KPROBES_KSUD is not set
-CONFIG_KSU_TAMPER_SYSCALL_TABLE=y
-CONFIG_KSU_LSM_SECURITY_HOOKS=y
-CONFIG_KSU_FEATURE_SULOG=y
-CONFIG_KSU_FEATURE_ADBROOT=y
-CONFIG_KSU_EXTRAS=y
+CONFIG_KSU_MANUAL_HOOK=y
+CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y
+CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y
+CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y
 CONFIG_KSU_DEBUG=n
