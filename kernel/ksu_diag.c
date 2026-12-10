@@ -132,16 +132,6 @@ static struct ctl_table ksu_diag_kernel_table[] = {
 	{ }
 };
 
-/* sysfs channel */
-static ssize_t ksu_diag_attr_show(struct kobject *kobj,
-				  struct kobject_attribute *attr, char *buf)
-{
-	return ksu_diag_format(buf, PAGE_SIZE);
-}
-
-static struct kobject_attribute ksu_diag_attr =
-	__ATTR(ksu_diag, 0444, ksu_diag_attr_show, NULL);
-
 static int __init ksu_diag_init(void)
 {
 	struct path path;
@@ -162,7 +152,6 @@ static int __init ksu_diag_init(void)
 	}
 
 	register_sysctl_table(ksu_diag_kernel_table);
-	sysfs_create_file(kernel_kobj, &ksu_diag_attr.attr);
 	return 0;
 }
 module_init(ksu_diag_init);
