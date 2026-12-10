@@ -5517,6 +5517,54 @@ void hdd_sta_destroy_ctx_all(struct hdd_context *hdd_ctx)
 }
 #endif
 
+/*
+ * Deferred netdevice teardown for adapter cleanup.
+ *
+ * Closing a hotspot (SAP) adapter goes through nl80211 on a WiFi HAL
+ * binder thread while holding the generic-netlink lock. If a netdev
+ * reference has leaked (the same class of leak contained for tun and
+ * rndis_ipa), unregister_netdevice() parks that thread forever in
+ * netdev_wait_allrefs(), freezing every WiFi daemon behind the genl
+ * lock. Handing the unregister to a workqueue keeps the HAL thread
+ * responsive; if a reference never drops, a kworker parks instead.
+ * The adapter is netdev private memory (alloc_netdev_mq), so holding
+ * a dev reference keeps it alive until the deferred unregister runs.
+ *
+ * During driver exit (hdd_wlan_exit) adapters are unregistered
+ * synchronously again: the driver is going away and a parked deferred
+ * worker would block workqueue destruction.
+ */
+static struct workqueue_struct *hdd_unreg_wq;
+static bool hdd_unreg_exiting;
+
+struct hdd_deferred_unregister {
+	struct work_struct	work;
+	struct net_device	*dev;
+};
+
+static void hdd_deferred_unregister_fn(struct work_struct *work)
+{
+	struct hdd_deferred_unregister *d =
+		container_of(work, struct hdd_deferred_unregister, work);
+	struct net_device *dev = d->dev;
+
+	rtnl_lock();
+	if (dev->reg_state == NETREG_REGISTERED) {
+		if (dev->flags & IFF_UP)
+			__dev_change_flags(dev, dev->flags & ~IFF_UP);
+		/* Drop our own reference before the todo drain, or the
+		 * drain waits on the reference this worker holds.
+		 */
+		dev_put(dev);
+		unregister_netdevice(dev);
+	} else {
+		dev_put(dev);
+	}
+	rtnl_unlock();
+
+	qdf_mem_free(d);
+}
+
 static void hdd_cleanup_adapter(struct hdd_context *hdd_ctx,
 				struct hdd_adapter *adapter,
 				bool rtnl_held)
@@ -5557,13 +5605,25 @@ static void hdd_cleanup_adapter(struct hdd_context *hdd_ctx,
 	clear_bit(DEVICE_IFACE_OPENED, &adapter->event_flags);
 
 	if (test_bit(NET_DEVICE_REGISTERED, &adapter->event_flags)) {
-		if (rtnl_held)
-			unregister_netdevice(dev);
-		else
-			unregister_netdev(dev);
+		struct hdd_deferred_unregister *d = NULL;
+
+		if (!hdd_unreg_exiting && hdd_unreg_wq)
+			d = qdf_mem_malloc(sizeof(*d));
+		if (d) {
+			INIT_WORK(&d->work, hdd_deferred_unregister_fn);
+			dev_hold(dev);
+			d->dev = dev;
+			queue_work(hdd_unreg_wq, &d->work);
+		} else {
+			/* OOM (or driver exit): must not leak the device. */
+			if (rtnl_held)
+				unregister_netdevice(dev);
+			else
+				unregister_netdev(dev);
+		}
 		/*
-		 * Note that the adapter is no longer valid at this point
-		 * since the memory has been reclaimed
+		 * Note that the adapter is no longer valid once the deferred
+		 * unregister completes, since the memory has been reclaimed.
 		 */
 	}
 }
@@ -8530,6 +8590,11 @@ void hdd_wlan_exit(struct hdd_context *hdd_ctx)
 	struct wiphy *wiphy = hdd_ctx->wiphy;
 
 	hdd_enter();
+
+	/* Adapters are unregistered synchronously from here on; a deferred
+	 * worker parked on a leaked reference must not block driver exit.
+	 */
+	hdd_unreg_exiting = true;
 
 	hdd_debugfs_ini_config_deinit(hdd_ctx);
 	hdd_debugfs_mws_coex_info_deinit(hdd_ctx);
@@ -14944,6 +15009,11 @@ int hdd_init(void)
 	hdd_register_debug_callback();
 	wlan_roam_debug_init();
 
+	/* Deferred netdevice unregister workqueue (hotspot teardown). */
+	hdd_unreg_wq = qdf_alloc_high_prior_ordered_workqueue("hdd_unreg");
+	if (!hdd_unreg_wq)
+		hdd_err("Failed to allocate hdd_unreg workqueue");
+
 	return 0;
 }
 
@@ -14957,6 +15027,12 @@ int hdd_init(void)
 void hdd_deinit(void)
 {
 	wlan_roam_debug_deinit();
+
+	if (hdd_unreg_wq) {
+		qdf_flush_workqueue(0, hdd_unreg_wq);
+		qdf_destroy_workqueue(0, hdd_unreg_wq);
+		hdd_unreg_wq = NULL;
+	}
 
 #ifdef WLAN_LOGGING_SOCK_SVC_ENABLE
 	wlan_logging_sock_deinit_svc();
