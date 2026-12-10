@@ -362,13 +362,7 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	/* See the faccessat hook in fs/open.c: su stats the binary first. */
-	{
-		int hook_dfd = dfd;
-		const char __user *hook_filename = filename;
-
-		ksu_handle_stat(&hook_dfd, &hook_filename, &flag);
-		filename = hook_filename;
-	}
+	ksu_handle_stat(&dfd, &filename, &flag);
 #endif
 
 	error = vfs_fstatat(dfd, filename, &stat, flag);
@@ -514,13 +508,7 @@ SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,
 	int error;
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	{
-		int hook_dfd = dfd;
-		const char __user *hook_filename = filename;
-
-		ksu_handle_stat(&hook_dfd, &hook_filename, &flag);
-		filename = hook_filename;
-	}
+	ksu_handle_stat(&dfd, &filename, &flag);
 #endif
 
 	error = vfs_fstatat(dfd, filename, &stat, flag);
