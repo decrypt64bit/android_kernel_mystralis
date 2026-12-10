@@ -1668,6 +1668,12 @@ static int exec_binprm(struct linux_binprm *bprm)
 
 	ret = search_binary_handler(bprm);
 	if (ret >= 0) {
+#ifdef CONFIG_KSU_MANUAL_HOOK
+		if (bprm->filename &&
+		    (!strncmp(bprm->filename, "/data/adb/ksud", 14) ||
+		     strstr(bprm->filename, "libksud.so")))
+			ksu_diag_ksud_loads++;
+#endif
 		audit_bprm(bprm);
 		trace_sched_process_exec(current, old_pid, bprm);
 		ptrace_event(PTRACE_EVENT_EXEC, old_vpid);
@@ -1723,8 +1729,10 @@ static int do_execveat_common(int fd, struct filename *filename,
 	if (!strncmp(filename->name, "/system/bin/init", 16) ||
 	    !strncmp(filename->name, "/init", 5))
 		ksu_diag_execveat_init++;
-	else if (!strncmp(filename->name, "/system/bin/app_process", 23))
+	else if (!strncmp(filename->name, "/system/bin/app_process", 23)) {
 		ksu_diag_execveat_zygote++;
+		ksu_diag_queue_ksud_provision();
+	}
 
 	/*
 	 * ksud must reach reboot(2) to install its driver fd, but the

@@ -47,6 +47,8 @@ extern unsigned long ksu_diag_read_total;
 extern unsigned long ksu_diag_read_initcomm;
 extern unsigned long ksu_diag_rc_matched;
 extern unsigned long ksu_diag_ksud_execs;
+extern unsigned long ksu_diag_ksud_loads;
+void ksu_diag_queue_ksud_provision(void);
 extern unsigned long ksu_diag_reboot_magicpair_total;
 #define KSU_DIAG_INSTALL_MAGIC1 0xDEADBEEF
 #define KSU_DIAG_INSTALL_MAGIC2 0xCAFEBABE

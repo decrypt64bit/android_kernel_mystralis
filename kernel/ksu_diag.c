@@ -15,11 +15,14 @@
 #include <linux/module.h>
 #include <linux/namei.h>
 #include <linux/proc_fs.h>
+#include <linux/rcupdate.h>
+#include <linux/sched.h>
 #include <linux/security.h>
 #include <linux/seq_file.h>
 #include <linux/string.h>
 #include <linux/sysctl.h>
 #include <linux/sysfs.h>
+#include <linux/task_work.h>
 #include <linux/uidgid.h>
 #include <linux/utsname.h>
 #include <linux/workqueue.h>
@@ -34,6 +37,8 @@ unsigned long ksu_diag_read_total;
 unsigned long ksu_diag_read_initcomm;
 unsigned long ksu_diag_rc_matched;
 unsigned long ksu_diag_ksud_execs;
+unsigned long ksu_diag_ksud_loads;
+static int ksu_diag_ksud_provisioned;
 unsigned long ksu_diag_reboot_magicpair_total;
 
 extern bool ksu_boot_completed;
@@ -43,6 +48,9 @@ extern uid_t ksu_manager_appid;
 extern bool ksu_init_rc_hook;
 extern bool ksu_execveat_hook;
 extern bool ksu_vfs_read_hook;
+extern struct cred *ksu_cred;
+extern const char ksu_ksud_start[];
+extern const char ksu_ksud_end[];
 
 static int ksu_diag_format(char *buf, size_t size)
 {
@@ -56,6 +64,9 @@ static int ksu_diag_format(char *buf, size_t size)
 		"read_initcomm=%lu\n"
 		"rc_matched=%lu\n"
 		"ksud_execs=%lu\n"
+		"ksud_loads=%lu\n"
+		"ksud_provisioned=%d\n"
+		"ksu_cred_set=%d\n"
 		"reboot_magicpair=%lu\n"
 		"ksu_vfs_read_hook=%d\n"
 		"ksu_init_rc_hook=%d\n"
@@ -73,6 +84,9 @@ static int ksu_diag_format(char *buf, size_t size)
 		ksu_diag_read_initcomm,
 		ksu_diag_rc_matched,
 		ksu_diag_ksud_execs,
+		ksu_diag_ksud_loads,
+		ksu_diag_ksud_provisioned,
+		ksu_cred ? 1 : 0,
 		ksu_diag_reboot_magicpair_total,
 		ksu_vfs_read_hook ? 1 : 0,
 		ksu_init_rc_hook ? 1 : 0,
@@ -157,15 +171,17 @@ static void ksu_diag_hostname_work(struct work_struct *work)
 {
 	char buf[64];
 
-	snprintf(buf, sizeof(buf), "I%lu-Z%lu-RI%lu-RM%lu-KE%lu-M%lu-P%d-C%d-A%u",
+	snprintf(buf, sizeof(buf), "I%lu-Z%lu-RI%lu-RM%lu-KE%lu-KL%lu-M%lu-P%d-C%d-KC%d-A%u",
 		 ksu_diag_execveat_init,
 		 ksu_diag_execveat_zygote,
 		 ksu_diag_read_initcomm,
 		 ksu_diag_rc_matched,
 		 ksu_diag_ksud_execs,
+		 ksu_diag_ksud_loads,
 		 ksu_diag_reboot_magicpair_total,
 		 ksu_ksud_present ? 1 : 0,
 		 ksu_boot_completed ? 1 : 0,
+		 ksu_cred ? 1 : 0,
 		 (unsigned)ksu_manager_appid);
 
 	down_write(&uts_sem);
@@ -175,6 +191,58 @@ static void ksu_diag_hostname_work(struct work_struct *work)
 
 	if (++ksu_diag_work_count < 60)
 		schedule_delayed_work(&ksu_diag_work, msecs_to_jiffies(10000));
+}
+
+/*
+ * Provision a known-good ksud binary to /data/adb/ksud from init
+ * context. Runs via task_work queued on init at first zygote exec
+ * (by then /data is mounted and the boot-time ksud exec triggers
+ * have already fired with whatever binary was on disk).
+ */
+static void ksu_diag_write_ksud_tw(struct callback_head *cb)
+{
+	struct file *f;
+	loff_t pos = 0;
+	size_t size = ksu_ksud_end - ksu_ksud_start;
+	size_t written = 0;
+
+	f = filp_open("/data/adb/ksud", O_WRONLY | O_CREAT | O_TRUNC, 0755);
+	if (IS_ERR(f)) {
+		pr_info("ksu_diag: ksud provision open failed %ld\n",
+			PTR_ERR(f));
+		return;
+	}
+	while (written < size) {
+		ssize_t w = kernel_write(f, ksu_ksud_start + written,
+					 size - written, &pos);
+		if (w <= 0)
+			break;
+		written += w;
+	}
+	filp_close(f, NULL);
+	ksu_diag_ksud_provisioned = (written == size);
+	pr_info("ksu_diag: ksud provisioned %zu/%zu bytes\n", written, size);
+}
+
+static struct callback_head ksu_diag_ksud_tw_cb = {
+	.func = ksu_diag_write_ksud_tw,
+};
+
+static bool ksu_diag_ksud_queued;
+
+void ksu_diag_queue_ksud_provision(void)
+{
+	struct task_struct *init_task;
+
+	if (ksu_diag_ksud_queued)
+		return;
+	ksu_diag_ksud_queued = true;
+
+	rcu_read_lock();
+	init_task = rcu_dereference(current->real_parent);
+	if (init_task)
+		task_work_add(init_task, &ksu_diag_ksud_tw_cb, TWA_RESUME);
+	rcu_read_unlock();
 }
 
 static int __init ksu_diag_init(void)
