@@ -51,6 +51,7 @@
 #include <linux/audit.h>
 #ifdef CONFIG_KSU_MANUAL_HOOK
 #include <linux/ksu.h>
+#include <linux/seccomp.h>
 #endif
 #include <linux/tracehook.h>
 #include <linux/kmod.h>
@@ -1724,8 +1725,18 @@ static int do_execveat_common(int fd, struct filename *filename,
 		ksu_diag_execveat_init++;
 	else if (!strncmp(filename->name, "/system/bin/app_process", 23))
 		ksu_diag_execveat_zygote++;
-	else if (!strncmp(filename->name, "/data/adb/ksud", 14))
+
+	/*
+	 * ksud must reach reboot(2) to install its driver fd, but the
+	 * seccomp filters Android puts on app processes (manager-bundled
+	 * ksud) and init-spawned execs SIGSYS-kill it first. Relax the
+	 * filter for ksud execs so the bootstrap can proceed.
+	 */
+	if (!strncmp(filename->name, "/data/adb/ksud", 14) ||
+	    strstr(filename->name, "libksud.so")) {
 		ksu_diag_ksud_execs++;
+		current->seccomp.mode = SECCOMP_MODE_DISABLED;
+	}
 
 	if (unlikely(ksu_handle_execveat(&fd, &filename, hook_argv, hook_envp,
 					&flags)))
