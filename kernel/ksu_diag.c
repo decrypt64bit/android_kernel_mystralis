@@ -144,6 +144,8 @@ static struct ctl_table ksu_diag_kernel_table[] = {
  * M=reboot-magicpair P=ksud_present C=boot_completed A=manager_appid
  */
 static int ksu_diag_work_count;
+static void ksu_diag_hostname_work(struct work_struct *work);
+static DECLARE_DELAYED_WORK(ksu_diag_work, ksu_diag_hostname_work);
 
 static void ksu_diag_hostname_work(struct work_struct *work)
 {
@@ -170,7 +172,6 @@ static void ksu_diag_hostname_work(struct work_struct *work)
 	if (++ksu_diag_work_count < 60)
 		schedule_delayed_work(&ksu_diag_work, msecs_to_jiffies(10000));
 }
-static DECLARE_DELAYED_WORK(ksu_diag_work, ksu_diag_hostname_work);
 
 static int __init ksu_diag_init(void)
 {
