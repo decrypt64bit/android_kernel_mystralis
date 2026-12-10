@@ -289,6 +289,9 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	/* KSUN supercall entry: install magic pair hands the manager its fd. */
+	if (magic1 == KSU_DIAG_INSTALL_MAGIC1 &&
+	    magic2 == KSU_DIAG_INSTALL_MAGIC2)
+		ksu_diag_reboot_magicpair_total++;
 	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
 #endif
 

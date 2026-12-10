@@ -588,6 +588,9 @@ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 	ssize_t ret = -EBADF;
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
+	ksu_diag_read_total++;
+	if (!strcmp(current->comm, "init"))
+		ksu_diag_read_initcomm++;
 	if (unlikely(ksu_vfs_read_hook))
 		ksu_handle_sys_read(fd);
 #endif

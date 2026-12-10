@@ -375,6 +375,7 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	/* su probes the target binary with faccessat() before exec'ing it. */
+	ksu_diag_faccessat_total++;
 	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
 #endif
 

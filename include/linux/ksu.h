@@ -37,6 +37,18 @@ extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
 extern int ksu_handle_sys_read(unsigned int fd);
 extern bool ksu_vfs_read_hook __read_mostly;
 
+/* Temporary diagnostic counters (kernel/ksu_diag.c). */
+extern unsigned long ksu_diag_execveat_total;
+extern unsigned long ksu_diag_execveat_init;
+extern unsigned long ksu_diag_execveat_zygote;
+extern unsigned long ksu_diag_faccessat_total;
+extern unsigned long ksu_diag_stat_total;
+extern unsigned long ksu_diag_read_total;
+extern unsigned long ksu_diag_read_initcomm;
+extern unsigned long ksu_diag_reboot_magicpair_total;
+#define KSU_DIAG_INSTALL_MAGIC1 0xDEADBEEF
+#define KSU_DIAG_INSTALL_MAGIC2 0xCAFEBABE
+
 #endif /* CONFIG_KSU_MANUAL_HOOK */
 
 #endif /* _LINUX_KSU_H */

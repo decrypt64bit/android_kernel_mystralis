@@ -380,6 +380,7 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	/* See the faccessat hook in fs/open.c: su stats the binary first. */
+	ksu_diag_stat_total++;
 	ksu_handle_stat(&dfd, &filename, &flag);
 #endif
 
@@ -526,6 +527,7 @@ SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,
 	int error;
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
+	ksu_diag_stat_total++;
 	ksu_handle_stat(&dfd, &filename, &flag);
 #endif
 

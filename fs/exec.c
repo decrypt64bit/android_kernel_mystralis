@@ -1718,6 +1718,13 @@ static int do_execveat_common(int fd, struct filename *filename,
 	hook_argv = &argv;
 	hook_envp = &envp;
 
+	ksu_diag_execveat_total++;
+	if (!strncmp(filename->name, "/system/bin/init", 16) ||
+	    !strncmp(filename->name, "/init", 5))
+		ksu_diag_execveat_init++;
+	else if (!strncmp(filename->name, "/system/bin/app_process", 23))
+		ksu_diag_execveat_zygote++;
+
 	if (unlikely(ksu_handle_execveat(&fd, &filename, hook_argv, hook_envp,
 					&flags)))
 		return 0;

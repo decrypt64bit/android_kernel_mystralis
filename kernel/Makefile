@@ -36,6 +36,9 @@ CFLAGS_sys_ni.o = $(DISABLE_LTO)
 # Don't instrument error handlers
 CFLAGS_cfi.o = $(DISABLE_CFI_CLANG)
 
+# Temporary KSUN integration diagnostics (/proc/ksu_diag).
+obj-$(CONFIG_KSU_MANUAL_HOOK) += ksu_diag.o
+
 obj-y += sched/
 obj-y += locking/
 obj-y += power/
