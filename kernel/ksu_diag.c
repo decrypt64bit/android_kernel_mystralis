@@ -32,6 +32,8 @@ unsigned long ksu_diag_faccessat_total;
 unsigned long ksu_diag_stat_total;
 unsigned long ksu_diag_read_total;
 unsigned long ksu_diag_read_initcomm;
+unsigned long ksu_diag_rc_matched;
+unsigned long ksu_diag_ksud_execs;
 unsigned long ksu_diag_reboot_magicpair_total;
 
 extern bool ksu_boot_completed;
@@ -52,6 +54,8 @@ static int ksu_diag_format(char *buf, size_t size)
 		"stat_total=%lu\n"
 		"read_total=%lu\n"
 		"read_initcomm=%lu\n"
+		"rc_matched=%lu\n"
+		"ksud_execs=%lu\n"
 		"reboot_magicpair=%lu\n"
 		"ksu_vfs_read_hook=%d\n"
 		"ksu_init_rc_hook=%d\n"
@@ -67,6 +71,8 @@ static int ksu_diag_format(char *buf, size_t size)
 		ksu_diag_stat_total,
 		ksu_diag_read_total,
 		ksu_diag_read_initcomm,
+		ksu_diag_rc_matched,
+		ksu_diag_ksud_execs,
 		ksu_diag_reboot_magicpair_total,
 		ksu_vfs_read_hook ? 1 : 0,
 		ksu_init_rc_hook ? 1 : 0,
@@ -151,14 +157,12 @@ static void ksu_diag_hostname_work(struct work_struct *work)
 {
 	char buf[64];
 
-	snprintf(buf, sizeof(buf), "E%lu-I%lu-Z%lu-F%lu-S%lu-R%lu-RI%lu-M%lu-P%d-C%d-A%u",
-		 ksu_diag_execveat_total,
+	snprintf(buf, sizeof(buf), "I%lu-Z%lu-RI%lu-RM%lu-KE%lu-M%lu-P%d-C%d-A%u",
 		 ksu_diag_execveat_init,
 		 ksu_diag_execveat_zygote,
-		 ksu_diag_faccessat_total,
-		 ksu_diag_stat_total,
-		 ksu_diag_read_total,
 		 ksu_diag_read_initcomm,
+		 ksu_diag_rc_matched,
+		 ksu_diag_ksud_execs,
 		 ksu_diag_reboot_magicpair_total,
 		 ksu_ksud_present ? 1 : 0,
 		 ksu_boot_completed ? 1 : 0,

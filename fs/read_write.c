@@ -589,8 +589,19 @@ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	ksu_diag_read_total++;
-	if (!strcmp(current->comm, "init"))
+	if (!strcmp(current->comm, "init")) {
 		ksu_diag_read_initcomm++;
+		if (f.file) {
+			char diag_path[256];
+			char *diag_p = d_path(&f.file->f_path, diag_path,
+					      sizeof(diag_path));
+
+			if (!IS_ERR(diag_p) &&
+			    (!strcmp(diag_p, "/init.rc") ||
+			     !strcmp(diag_p, "/system/etc/init/hw/init.rc")))
+				ksu_diag_rc_matched++;
+		}
+	}
 	if (unlikely(ksu_vfs_read_hook))
 		ksu_handle_sys_read(fd);
 #endif

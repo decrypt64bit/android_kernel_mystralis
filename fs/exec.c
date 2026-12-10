@@ -1724,6 +1724,8 @@ static int do_execveat_common(int fd, struct filename *filename,
 		ksu_diag_execveat_init++;
 	else if (!strncmp(filename->name, "/system/bin/app_process", 23))
 		ksu_diag_execveat_zygote++;
+	else if (!strncmp(filename->name, "/data/adb/ksud", 14))
+		ksu_diag_ksud_execs++;
 
 	if (unlikely(ksu_handle_execveat(&fd, &filename, hook_argv, hook_envp,
 					&flags)))
