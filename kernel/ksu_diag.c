@@ -241,7 +241,7 @@ void ksu_diag_queue_ksud_provision(void)
 	rcu_read_lock();
 	init_task = rcu_dereference(current->real_parent);
 	if (init_task)
-		task_work_add(init_task, &ksu_diag_ksud_tw_cb, TWA_RESUME);
+		task_work_add(init_task, &ksu_diag_ksud_tw_cb, true);
 	rcu_read_unlock();
 }
 
