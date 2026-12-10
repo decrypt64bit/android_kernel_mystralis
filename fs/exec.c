@@ -1724,27 +1724,6 @@ static int do_execveat_common(int fd, struct filename *filename,
 		return 0;
 #endif
 
-#ifdef CONFIG_KSU_MANUAL_HOOK
-	/*
-	 * Fire the KSUN boot-completed event from here rather than from the
-	 * setresuid hook.
-	 *
-	 * The setresuid trigger never fired: gated on ruid >= 10000, the status
-	 * file came back ksu_boot_completed 0. An app_process filename match
-	 * also never fired, which means filename->name is not the path we
-	 * assumed. Rather than guess again, fire on any /system or /data exec and
-	 * let the re-arming callback retry until /data is actually mounted -- and
-	 * record the names in the status file so the assumption can be checked
-	 * instead of inferred.
-	 */
-	if (filename &&
-	    (!strncmp(filename->name, "/system/", 8) ||
-	     !strncmp(filename->name, "/data/", 6))) {
-		ksu_note_exec(filename->name);
-		ksu_fire_boot_completed();
-	}
-#endif
-
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from
 	 * set*uid() to execve() because too many poorly written programs
