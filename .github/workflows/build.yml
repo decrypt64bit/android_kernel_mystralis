@@ -34,7 +34,7 @@ env:
   RELEASE_NAME: "Rebel-XT"
   KERNEL_VARIANT: "rebel"
   PROTON_CLANG_REPO: "https://github.com/kdrag0n/proton-clang.git"
-  ANYKERNEL_REPO: "https://github.com/dain09/AnyKernel3.git"
+  ANYKERNEL_REPO: "https://github.com/decrypt64bit/AnyKernel3.git"
   # KernelSU-Next, legacy branch (pre-GKI kernels), manual-hook mode.
   #
   # Pinned by commit SHA (upstream tag churn). The integrate step does
