@@ -41,13 +41,8 @@ obj-$(CONFIG_KSU_MANUAL_HOOK) += ksu_diag.o
 obj-$(CONFIG_KSU_MANUAL_HOOK) += ksu_ksud_blob.o
 
 # Embedded ksud binary (provisioned to /data/adb/ksud by ksu_diag.c).
-# Copy into the objtree so .incbin finds it under O= builds.
-asflags-y += -DKSU_KSUD_BIN=\"$(obj)/ksud.bin\"
-quiet_cmd_cp_ksud = CP    $@
-      cmd_cp_ksud = cp $(srctree)/kernel/ksud.bin $@
-$(obj)/ksud.bin: $(srctree)/kernel/ksud.bin FORCE
-	$(call if_changed,cp_ksud)
-$(obj)/ksu_ksud_blob.o: $(obj)/ksud.bin
+# .incbin resolves $(srctree)/kernel/ksud.bin from the objtree cwd.
+asflags-y += -DKSU_KSUD_BIN=\"$(srctree)/kernel/ksud.bin\"
 
 obj-y += sched/
 obj-y += locking/
