@@ -47,7 +47,6 @@ jobs:
             flavor: "susfs"
             flavor_tag: "SUSFS-SLMK"
             kname: "Mystralis-5Pro-17"
-            kname: "Mystralis-5Pro-17"
 
     steps:
       - name: Checkout kernel source
