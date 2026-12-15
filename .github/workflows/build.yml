@@ -1,0 +1,216 @@
+name: Build Mystralis 5Pro-17 Kernel
+
+on:
+  push:
+    branches:
+      - mystralis-5pro-17
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a GitHub release after a successful build"
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KERNEL_DEFCONFIG: "sdm670-perf_defconfig"
+  KERNEL_IMAGE: "Image.gz-dtb"
+  # GitHub-facing identity: zip names are
+  # Mystralis-<DEVICE_TOKEN>-<kernel_version>-<flavor_tag>-<date>.zip
+  # (no repeated tokens), publish-clean prefix is RELEASE_PREFIX.
+  DEVICE_TOKEN: "17-5Pro"
+  RELEASE_PREFIX: "Mystralis-17-5Pro"
+  PROTON_CLANG_REPO: "https://github.com/kdrag0n/proton-clang.git"
+  ANYKERNEL_REPO: "https://github.com/decrypt64bit/AnyKernel3.git"
+  KBUILD_BUILD_USER: "@decrypt64bit"
+  KBUILD_BUILD_HOST: "ubuntu-24.04"
+
+jobs:
+  build:
+    name: Build Kernel Artifacts (${{ matrix.variant.kernel_version }} / ${{ matrix.variant.flavor }})
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      # Without this, one variant failing cancels the others.
+      fail-fast: false
+      matrix:
+        variant:
+          - kernel_version: "ascension-SLMK"
+            flavor: "bpf"
+            flavor_tag: "BPF"
+            kname: "Mystralis-5Pro-17"
+          - kernel_version: "ascension"
+            flavor: "bpf"
+            flavor_tag: "BPF"
+            kname: "Mystralis-5Pro-17"
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Switch non-SLMK variant to classic LMK
+        if: ${{ matrix.variant.kernel_version == 'ascension' }}
+        run: |
+          ./scripts/config --file arch/arm64/configs/$KERNEL_DEFCONFIG \
+            --disable ANDROID_SIMPLE_LMK \
+            --enable ANDROID_LOW_MEMORY_KILLER
+
+      - name: Restore ccache
+        uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: ${{ runner.os }}-sdm670-kernel-5pro-17
+          max-size: 10G
+
+      - name: Install Host Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache cpio flex git libelf-dev lld \
+            libncurses5-dev libssl-dev make rsync unzip zip python3 python-is-python3
+
+      - name: Set up Toolchain
+        run: |
+          git clone --depth 1 $PROTON_CLANG_REPO .deps/proton-clang
+
+      - name: Set up AnyKernel3
+        run: |
+          git clone --depth 1 -b r5p $ANYKERNEL_REPO .deps/AnyKernel3
+
+      - name: Configure and Build Kernel
+        env:
+          KERNEL_VERSION: ${{ matrix.variant.kernel_version }}
+        run: |
+          mkdir -p out
+
+          TC_PATH="${{ github.workspace }}/.deps/proton-clang/bin"
+          export HOSTCFLAGS="-Wno-unused-command-line-argument"
+
+          make O=out ARCH=arm64 \
+            CC="$TC_PATH/clang" \
+            CROSS_COMPILE="$TC_PATH/aarch64-linux-gnu-" \
+            $KERNEL_DEFCONFIG
+
+          ./scripts/config --file out/.config \
+             --set-str CONFIG_LOCALVERSION "-${{ matrix.variant.kname }}-${KERNEL_VERSION}"
+
+          make O=out ARCH=arm64 \
+            CC="$TC_PATH/clang" \
+            CROSS_COMPILE="$TC_PATH/aarch64-linux-gnu-" \
+            CROSS_COMPILE_ARM32="$TC_PATH/arm-linux-gnueabi-" \
+            olddefconfig
+
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC="ccache $TC_PATH/clang" \
+            LD="$TC_PATH/ld.lld" \
+            AR="$TC_PATH/llvm-ar" \
+            NM="$TC_PATH/llvm-nm" \
+            OBJCOPY="$TC_PATH/llvm-objcopy" \
+            OBJDUMP="$TC_PATH/llvm-objdump" \
+            READELF="$TC_PATH/llvm-readelf" \
+            STRIP="$TC_PATH/llvm-strip" \
+            CROSS_COMPILE="$TC_PATH/aarch64-linux-gnu-" \
+            CROSS_COMPILE_ARM32="$TC_PATH/arm-linux-gnueabi-" \
+            LLVM=1 LLVM_IAS=1
+
+      - name: Verify flavor configuration
+        run: |
+          set -eu
+          if echo "${{ matrix.variant.kernel_version }}" | grep -q SLMK; then
+            grep -qx 'CONFIG_ANDROID_SIMPLE_LMK=y' out/.config
+            grep -qx 'CONFIG_ANDROID_SIMPLE_LMK_MINFREE=32' out/.config
+            echo "SLMK variant verified"
+          else
+            grep -qx 'CONFIG_ANDROID_LOW_MEMORY_KILLER=y' out/.config
+            echo "classic LMK variant verified"
+          fi
+
+      - name: Package AnyKernel3
+        id: package
+        env:
+          KERNEL_VERSION: ${{ matrix.variant.kernel_version }}
+        run: |
+          mkdir -p artifacts
+          cp out/arch/arm64/boot/$KERNEL_IMAGE artifacts/
+          cp out/.config artifacts/kernel.config
+
+          mkdir -p .deps/AnyKernel3_staging
+          cp -r .deps/AnyKernel3/* .deps/AnyKernel3_staging/
+          cp out/arch/arm64/boot/$KERNEL_IMAGE .deps/AnyKernel3_staging/
+
+          BUILD_DATE=$(date -u +%Y%m%d-%H%M)
+          ZIP_NAME="Mystralis-${DEVICE_TOKEN}-${KERNEL_VERSION}-${{ matrix.variant.flavor_tag }}-${BUILD_DATE}.zip"
+
+          cd .deps/AnyKernel3_staging
+          zip -r9 ../../artifacts/$ZIP_NAME . -x '.git*' 'README.md'
+          cd ../..
+
+          echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_OUTPUT
+
+      - name: Upload Artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kernel-build-artifacts-${{ matrix.variant.kernel_version }}-${{ matrix.variant.flavor }}
+          path: artifacts/*
+
+  release:
+    name: Publish Release
+    needs: build
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    if: >-
+      ${{ (inputs.publish_release == true)
+          || (github.event.inputs.publish_release == 'true') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Compute release tag
+        id: tag
+        run: |
+          TAG="Mystralis-$(date -u +%Y-%m-%d)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG"
+
+      - name: Clean old assets from today's release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          # If the release already exists, delete assets whose names match
+          # this branch's RELEASE_PREFIX so a same-day rebuild replaces them.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG exists, cleaning old assets from this branch..."
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | \
+              grep "^${RELEASE_PREFIX}-" | while read -r asset; do
+                echo "  deleting $asset"
+                gh release delete-asset "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes || true
+              done
+          else
+            echo "Release $TAG does not exist yet, will be created."
+          fi
+
+      - name: Create or update release
+        uses: softprops/action-gh-release@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Mystralis ${{ steps.tag.outputs.tag }}
+          body: ""
+          fail_on_unmatched_files: false
+          files: |
+            release/*.zip
