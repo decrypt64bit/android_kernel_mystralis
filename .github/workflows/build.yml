@@ -256,7 +256,7 @@ jobs:
              --enable CONFIG_KSU_SUSFS_OPEN_REDIRECT \
              --enable CONFIG_KSU_SUSFS_SUS_MAP
           else
-            ./scripts/config --file out/.config --disable CONFIG_KSU_SUSFS
+            ./scripts/config --file out/.config --disable CONFIG_KSU_SUSFS --enable CONFIG_KSU_MANUAL_HOOK
           fi
 
           make O=out ARCH=arm64 \
