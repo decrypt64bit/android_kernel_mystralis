@@ -45,11 +45,8 @@ jobs:
         variant:
           - kernel_version: "ascension-SLMK"
             flavor: "susfs"
-            flavor_tag: "SUSFS"
+            flavor_tag: "SUSFS-SLMK"
             kname: "Mystralis-5Pro-17"
-          - kernel_version: "ascension"
-            flavor: "susfs"
-            flavor_tag: "SUSFS"
             kname: "Mystralis-5Pro-17"
 
     steps:
@@ -57,13 +54,6 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
-
-      - name: Switch non-SLMK variant to classic LMK
-        if: ${{ matrix.variant.kernel_version == 'ascension' }}
-        run: |
-          ./scripts/config --file arch/arm64/configs/$KERNEL_DEFCONFIG \
-            --disable ANDROID_SIMPLE_LMK \
-            --enable ANDROID_LOW_MEMORY_KILLER
 
       - name: Restore ccache
         uses: hendrikmuhs/ccache-action@v1.2.23
@@ -156,14 +146,9 @@ jobs:
           grep -q '^CONFIG_KSU_SUSFS_SUS_MOUNT=y' out/.config
           test -f out/fs/susfs.o
           echo "SUSFS v2.4 objects present, config verified"
-          if echo "${{ matrix.variant.kernel_version }}" | grep -q SLMK; then
-            grep -qx 'CONFIG_ANDROID_SIMPLE_LMK=y' out/.config
-            grep -qx 'CONFIG_ANDROID_SIMPLE_LMK_MINFREE=32' out/.config
-            echo "SLMK variant verified"
-          else
-            grep -qx 'CONFIG_ANDROID_LOW_MEMORY_KILLER=y' out/.config
-            echo "classic LMK variant verified"
-          fi
+          grep -qx 'CONFIG_ANDROID_SIMPLE_LMK=y' out/.config
+          grep -qx 'CONFIG_ANDROID_SIMPLE_LMK_MINFREE=32' out/.config
+          echo "SLMK verified (all -17 builds are SLMK)"
 
       - name: Package AnyKernel3
         id: package
