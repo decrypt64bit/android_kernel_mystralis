@@ -259,7 +259,7 @@ jobs:
               exit 1
             }
           fi
-          if [ "$KERNEL_VERSION" = "ascension-SLMK" ]; then
+          if echo "$KERNEL_VERSION" | grep -q SLMK; then
             grep -qx 'CONFIG_ANDROID_SIMPLE_LMK=y' out/.config || {
               echo "Simple LMK variant unexpectedly disabled" >&2
               exit 1
