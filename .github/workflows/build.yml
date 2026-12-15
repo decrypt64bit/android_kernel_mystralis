@@ -1,9 +1,9 @@
-﻿name: Build Mystralis XT SUSFS Kernel
+﻿name: Build Mystralis XT Kernel
 
 on:
   push:
     branches:
-      - mystralis-rxt-susfs
+      - mystralis-xt
   workflow_dispatch:
     inputs:
       publish_release:
@@ -23,9 +23,11 @@ env:
   DEVICE_CODENAME: "RMX1921"
   KERNEL_DEFCONFIG: "sdm670-perf_defconfig"
   KERNEL_IMAGE: "Image.gz-dtb"
-  # GitHub-facing identity. The branch, the zip and the release tag carry the
-  # device so the two devices never publish identical names.
-  RELEASE_NAME: "Mystralis-SUSFS-XT"
+  # GitHub-facing identity: zip names are
+  # Mystralis-<DEVICE_TOKEN>-<kernel_version>-<flavor_tag>-<date>.zip
+  # (no repeated tokens), and the publish-clean prefix is RELEASE_PREFIX.
+  DEVICE_TOKEN: "XT"
+  RELEASE_PREFIX: "Mystralis-XT"
   PROTON_CLANG_REPO: "https://github.com/kdrag0n/proton-clang.git"
   ANYKERNEL_REPO: "https://github.com/decrypt64bit/AnyKernel3.git"
   # Hookless KSU driver (backslashxx/KernelSU line, KSU_TAMPER_SYSCALL_TABLE,
@@ -47,7 +49,7 @@ env:
   # KSU_VERSION 32700, uapi v6). Immune to upstream tag churn.
   # v3.3.1-47 (Nov 2026): KSU_VERSION 32725, uapi v6 (manager-compatible),
   # SUSFS minimal patch verified to apply cleanly.
-  KSU_COMMIT: ed3c98302882e9e47b03e71586962d9dd4d151ec
+  KSU_COMMIT: 963810b7a14406599ced98b8d64107921b01a951
   KBUILD_BUILD_USER: "@decrypt64bit"
   KBUILD_BUILD_HOST: "ubuntu-24.04"
 
@@ -66,19 +68,66 @@ jobs:
           - kernel_version: "ascension-SLMK"
             mglru: false
             flavor: "susfs"
+            flavor_tag: "SUSFS"
+            ksu: true
+            susfs: true
             kname: "Mystralis-SUSFS-XT"
           - kernel_version: "ascension"
             mglru: false
             flavor: "susfs"
+            flavor_tag: "SUSFS"
+            ksu: true
+            susfs: true
             kname: "Mystralis-SUSFS-XT"
           - kernel_version: "ascension-SLMK"
             mglru: true
             flavor: "susfs-mglru"
+            flavor_tag: "SUSFS-MGLRU"
+            ksu: true
+            susfs: true
             kname: "Mystralis-SUSFS-XT-mglru"
           - kernel_version: "ascension"
             mglru: true
             flavor: "susfs-mglru"
+            flavor_tag: "SUSFS-MGLRU"
+            ksu: true
+            susfs: true
             kname: "Mystralis-SUSFS-XT-mglru"
+          - kernel_version: "ascension-SLMK"
+            mglru: false
+            flavor: "bakasu"
+            flavor_tag: "BakaSU"
+            ksu: true
+            susfs: false
+            kname: "Mystralis-XT"
+          - kernel_version: "ascension"
+            mglru: false
+            flavor: "bakasu"
+            flavor_tag: "BakaSU"
+            ksu: true
+            susfs: false
+            kname: "Mystralis-XT"
+          - kernel_version: "ascension-SLMK"
+            mglru: true
+            flavor: "bakasu-mglru"
+            flavor_tag: "BakaSU-MGLRU"
+            ksu: true
+            susfs: false
+            kname: "Mystralis-XT-mglru"
+          - kernel_version: "ascension"
+            mglru: true
+            flavor: "bakasu-mglru"
+            flavor_tag: "BakaSU-MGLRU"
+            ksu: true
+            susfs: false
+            kname: "Mystralis-XT-mglru"
+          - kernel_version: "ascension-SLMK-noMGLRU"
+            mglru: false
+            flavor: "bakasu-mglru"
+            flavor_tag: "BakaSU-MGLRU"
+            ksu: true
+            susfs: false
+            kname: "Mystralis-XT-mglru"
 
     steps:
       - name: Checkout kernel source
@@ -100,7 +149,7 @@ jobs:
       - name: Restore ccache
         uses: hendrikmuhs/ccache-action@v1.2.23
         with:
-          key: ${{ runner.os }}-sdm670-kernel-rxt-susfs
+          key: ${{ runner.os }}-sdm670-kernel-xt
           max-size: 10G
 
       - name: Install Host Dependencies
@@ -167,6 +216,14 @@ jobs:
           ./scripts/config --file out/.config \
              --set-str CONFIG_LOCALVERSION "-${{ matrix.variant.kname }}-${KERNEL_VERSION}"
 
+          # Flavor toggles: BakaSU is always integrated above; KSU and
+          # SUSFS are config-level per flavor (plain BakaSU = KSU without
+          # SUSFS, susfs = both).
+          if [ "${{ matrix.variant.ksu }}" = "false" ]; then
+            ./scripts/config --file out/.config \
+               --disable CONFIG_KSU \
+               --disable CONFIG_KSU_SUSFS
+          elif [ "${{ matrix.variant.susfs }}" = "true" ]; then
           # SuSFS v2.4.0 (official gitlab simonpunk/susfs4ksu kernel code,
           # BakaSU supercall interface). Symbols are defined by BakaSU's
           # Kconfig; enabling here mirrors the defconfig.
@@ -181,6 +238,9 @@ jobs:
              --enable CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
              --enable CONFIG_KSU_SUSFS_OPEN_REDIRECT \
              --enable CONFIG_KSU_SUSFS_SUS_MAP
+          else
+            ./scripts/config --file out/.config --disable CONFIG_KSU_SUSFS
+          fi
 
           make O=out ARCH=arm64 \
             CC="$TC_PATH/clang" \
@@ -228,22 +288,31 @@ jobs:
             CROSS_COMPILE_ARM32="$TC_PATH/arm-linux-gnueabi-" \
             LLVM=1 LLVM_IAS=1
 
-      - name: Verify SUSFS is built in
+      - name: Verify flavor configuration
         run: |
           set -eu
-          grep -q '^CONFIG_KSU_SUSFS=y' out/.config
-          grep -q '^CONFIG_KSU_SUSFS_SUS_MOUNT=y' out/.config
-          grep -q '^CONFIG_KSU_SUSFS_SUS_PATH=y' out/.config
-          test -f out/fs/susfs.o
-          echo "SUSFS v2.4 objects present, config verified"
+          if [ "${{ matrix.variant.susfs }}" = "true" ]; then
+            grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+            grep -q '^CONFIG_KSU_SUSFS_SUS_MOUNT=y' out/.config
+            grep -q '^CONFIG_KSU_SUSFS_SUS_PATH=y' out/.config
+            test -f out/fs/susfs.o
+            echo "SUSFS v2.4 objects present, config verified"
+          elif [ "${{ matrix.variant.ksu }}" = "true" ]; then
+            grep -qx '# CONFIG_KSU_SUSFS is not set' out/.config
+            grep -q '^CONFIG_KSU_MANUAL_HOOK=y' out/.config
+            echo "plain BakaSU flavor verified (no SUSFS)"
+          else
+            grep -qx '# CONFIG_KSU is not set' out/.config
+            echo "clean (rootless) flavor verified"
+          fi
           if [ "${{ matrix.variant.mglru }}" = "true" ]; then
             grep -qx 'CONFIG_LRU_GEN=y' out/.config || {
-              echo "susfs-mglru flavor must keep CONFIG_LRU_GEN enabled" >&2; exit 1; }
+              echo "mglru flavor must keep CONFIG_LRU_GEN enabled" >&2; exit 1; }
           else
             grep -qx '# CONFIG_LRU_GEN is not set' out/.config || {
-              echo "plain susfs flavor must have CONFIG_LRU_GEN disabled" >&2; exit 1; }
+              echo "non-mglru flavor must have CONFIG_LRU_GEN disabled" >&2; exit 1; }
           fi
-          echo "SUSFS objects present, config verified"
+          echo "flavor configuration verified"
 
       - name: Package AnyKernel3
         id: package
@@ -259,7 +328,7 @@ jobs:
           cp out/arch/arm64/boot/$KERNEL_IMAGE .deps/AnyKernel3_staging/
 
           BUILD_DATE=$(date -u +%Y%m%d-%H%M)
-          ZIP_NAME="${RELEASE_NAME}-${KERNEL_VERSION}-${{ matrix.variant.flavor }}-${DEVICE_CODENAME}-${BUILD_DATE}.zip"
+          ZIP_NAME="Mystralis-${DEVICE_TOKEN}-${KERNEL_VERSION}-${{ matrix.variant.flavor_tag }}-${BUILD_DATE}.zip"
 
           cd .deps/AnyKernel3_staging
           zip -r9 ../../artifacts/$ZIP_NAME . -x '.git*' 'README.md'
@@ -306,11 +375,11 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           # If the release already exists, delete assets whose names match
-          # this branch's RELEASE_NAME so a same-day rebuild replaces them.
+          # this branch's RELEASE_PREFIX so a same-day rebuild replaces them.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release $TAG exists, cleaning old assets from this branch..."
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | \
-              grep "^${RELEASE_NAME}-" | while read -r asset; do
+              grep "^${RELEASE_PREFIX}-" | while read -r asset; do
                 echo "  deleting $asset"
                 gh release delete-asset "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes || true
               done
