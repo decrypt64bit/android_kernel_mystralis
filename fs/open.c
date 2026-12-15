@@ -364,6 +364,11 @@ extern bool ksu_su_compat_enabled __read_mostly;
 extern bool __ksu_is_allow_uid_for_current(uid_t uid);
 extern int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode,
 			int *__unused_flags);
+#else
+#ifdef CONFIG_KSU_MANUAL_HOOK
+extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user,
+				int *mode, int *flags);
+#endif
 #endif
 
 /*
@@ -440,6 +445,10 @@ orig_flow:
 	res = filename_lookup(dfd, fname, lookup_flags, &path, NULL);
 	/* no putname(fname) here, filename_lookup() has done it for us already */
 #else
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	/* Plain (non-SUSFS) flavor: same su probe rewrite, const-char form. */
+	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+#endif
 	res = user_path_at(dfd, filename, lookup_flags, &path);
 #endif
 	if (res)
