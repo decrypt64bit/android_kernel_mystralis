@@ -145,9 +145,10 @@ jobs:
           grep -q '^CONFIG_KSU_SUSFS_SUS_MOUNT=y' out/.config
           test -f out/fs/susfs.o
           echo "SUSFS v2.4 objects present, config verified"
-          grep -qx '# CONFIG_ANDROID_SIMPLE_LMK is not set' out/.config
+          grep -qx 'CONFIG_ANDROID_SIMPLE_LMK=y' out/.config
+          grep -qx 'CONFIG_ANDROID_SIMPLE_LMK_MINFREE=32' out/.config
           grep -qx '# CONFIG_ANDROID_LOW_MEMORY_KILLER is not set' out/.config
-          echo "LMK disabled verified (Android 17 lmkd manages memory)"
+          echo "SLMK verified (re-enabled)"
 
       - name: Package AnyKernel3
         id: package
