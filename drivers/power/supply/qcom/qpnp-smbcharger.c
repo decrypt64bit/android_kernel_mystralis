@@ -5002,18 +5002,14 @@ static void increment_aicl_count(struct smbchg_chip *chip)
 			}
 
 			/*
-			 * Suspend input entirely. The clamp/rerun votes alone are
-			 * undone within milliseconds by the removal/src-detect
-			 * paths on every storm-driven VBUS collapse, so keep the
-			 * energy source cut while the weak latch is fresh.
+			 * No input suspend: on 16 this made weak sources
+			 * pause-charge with unplug/replug ripple for 60s
+			 * windows. HW-rerun-disable + the 500mA clamp above
+			 * are what actually stop the storm; let the input
+			 * keep flowing at the clamped current instead.
+			 * The stale WEAK_CHARGER_EN_VOTER suspend vote from
+			 * older builds is cleared in src_detect below.
 			 */
-			rc = vote(chip->usb_suspend_votable,
-					WEAK_CHARGER_EN_VOTER, true, 0);
-			if (rc < 0) {
-				pr_err("Couldn't suspend weak charger input rc=%d\n",
-					rc);
-			}
-
 			chip->aicl_irq_count = 0;
 		} else if ((get_prop_charge_type(chip) ==
 				POWER_SUPPLY_CHARGE_TYPE_FAST) &&
