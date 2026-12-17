@@ -54,6 +54,7 @@
 #include <linux/mmc/sdio_func.h>
 #include "wlan_hdd_p2p.h"
 #include <wlan_hdd_ipa.h>
+#include <wlan_reg_services_api.h>
 #include "wni_cfg.h"
 #include "wlan_hdd_misc.h"
 #include <cds_utils.h>
@@ -2733,6 +2734,19 @@ stopbss:
 
 		/* reclaim all resources allocated to the BSS */
 		qdf_status = hdd_softap_stop_bss(adapter);
+
+		/*
+		 * SoftAP on 5 GHz makes firmware latch the regulatory
+		 * domain (e.g. EG UNII-1 only) via the 11d/country path;
+		 * stock teardown never restores the world domain, so STA
+		 * scans keep hiding UNII-2/3 APs until reboot. Push the
+		 * world country back to firmware now that the BSS is down.
+		 */
+		{
+			uint8_t world_cc[REG_ALPHA2_LEN + 1] = "00";
+
+			wlan_reg_set_country(hdd_ctx->pdev, world_cc);
+		}
 		if (!QDF_IS_STATUS_SUCCESS(qdf_status)) {
 			hdd_debug("hdd_softap_stop_bss failed %d",
 				  qdf_status);
